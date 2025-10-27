@@ -1,0 +1,96 @@
+<!doctype html>
+
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover" />
+  <title>لعبة الكرات والليزر (موبايل/متصفح)</title>
+  <style>
+    :root{--bg:#0b1020;--panel:#0f1724;--accent:#00f0ff;--danger:#ff4d6d}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, Arial;direction:rtl}
+    body{display:flex;align-items:flex-start;justify-content:center;background:radial-gradient(circle at 10% 10%, rgba(255,255,255,0.03), transparent 10%), var(--bg);color:#e6eef6}
+    .wrap{width:100%;max-width:900px;padding:12px;box-sizing:border-box}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+    h1{font-size:18px;margin:0}
+    .info{font-size:13px;opacity:.9}
+    #gameCanvas{display:block;width:100%;height:clamp(420px,70vh,860px);background:linear-gradient(#071021,#081225);border-radius:12px;box-shadow:0 10px 30px rgba(2,6,23,.6);touch-action:none}
+    .hud{display:flex;gap:8px;align-items:center;margin-top:8px}
+    .panel{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:8px 12px;border-radius:10px;font-size:14px}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);color:inherit;padding:8px 10px;border-radius:10px}
+    .controls{display:flex;gap:6px}
+    .hint{font-size:13px;margin-top:6px;opacity:.9}
+    @media (min-width:900px){h1{font-size:20px}}
+  </style>
+</head><link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#00f0ff">
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js');
+}<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>لعبة الكرات و الليزر</h1>
+        <div class="info">تحكم بالكرة واسخر الليزر لتدمير الكرات — متوافقة مع الهاتف والمتصفح</div>
+      </div>
+      <div class="info">انقر لتصويب — سحب للتحريك</div>
+    </header><canvas id="gameCanvas" tabindex="0"></canvas>
+
+<div class="hud">
+  <div class="panel">النتيجة: <span id="score">0</span></div>
+  <div class="panel">حياة: <span id="lives">3</span></div>
+  <div class="controls">
+    <button id="btnPause">إيقاف</button>
+    <button id="btnRestart">إعادة</button>
+  </div>
+</div>
+<div class="hint">التحكم: اسحب لتحريك الكرة. لمسات خفيفة لإطلاق الليزر. امسك للإطلاق التلقائي.</div>
+
+  </div><script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let DPR = window.devicePixelRatio || 1;
+function resize(){const w = canvas.clientWidth;const h = canvas.clientHeight;canvas.width = Math.floor(w * DPR);canvas.height = Math.floor(h * DPR);ctx.setTransform(DPR,0,0,DPR,0,0);}window.addEventListener('resize', resize);resize();
+let score = 0; let lives = 3; let running = true; let playerDead = false;
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const btnPause = document.getElementById('btnPause');
+const btnRestart = document.getElementById('btnRestart');
+btnPause.addEventListener('click', ()=>{ running = !running; btnPause.textContent = running ? 'إيقاف' : 'تكملة'; if(running) lastTime = performance.now(); });
+btnRestart.addEventListener('click', resetGame);
+const player = {x: 100, y: 0, r: 20, color:'#00f0ff', cooldown:0, autoFire:false, dead:false, deathTimer:0};
+let enemies = [];
+let bullets = [];
+function spawnWave(level=1){const count = Math.min(12, 4 + level*2);enemies = [];for(let i=0;i<count;i++){const r = 12 + Math.random()*18;enemies.push({x: 40 + Math.random()*(canvas.clientWidth-80),y: -Math.random()*400 - i*30,r,vx: (Math.random()-0.5)*60,vy: 30 + Math.random()*50 + level*6,hp: Math.ceil(r/10),hue: Math.floor(Math.random()*360)});}}let level = 1;spawnWave(level);
+let isDown = false;let pointerX = canvas.clientWidth/2;let pointerY = canvas.clientHeight - 100;
+function toLocal(e){const rect = canvas.getBoundingClientRect();let x = (e.touches? e.touches[0].clientX : e.clientX) - rect.left;let y = (e.touches? e.touches[0].clientY : e.clientY) - rect.top;return {x,y};}
+canvas.addEventListener('touchstart', (e)=>{ e.preventDefault(); isDown = true; const p = toLocal(e); pointerX=p.x; pointerY=p.y; player.autoFire = true; });
+canvas.addEventListener('touchmove', (e)=>{ e.preventDefault(); const p = toLocal(e); pointerX=p.x; pointerY=p.y; });
+canvas.addEventListener('touchend', (e)=>{ e.preventDefault(); isDown=false; player.autoFire=false; });
+canvas.addEventListener('mousedown', (e)=>{ isDown=true; const p = toLocal(e); pointerX=p.x; pointerY=p.y; player.autoFire = false; fireLaser(); });
+canvas.addEventListener('mousemove', (e)=>{ if(!isDown) return; const p=toLocal(e); pointerX=p.x; pointerY=p.y; });
+canvas.addEventListener('mouseup', (e)=>{ isDown=false; player.autoFire=false; });
+function fireLaser(){if(player.cooldown>0||player.dead)return;player.cooldown=0.18;bullets.push({x:player.x,y:player.y - player.r - 6,w:3,h:12,speed:900,time:0});}
+let lastTime = performance.now();
+function update(dt){if(!running)return;if(player.dead){player.deathTimer+=dt;if(player.deathTimer>1.2){player.dead=false;player.deathTimer=0;player.x=canvas.clientWidth/2;player.y=canvas.clientHeight-80;player.color='#00f0ff';if(lives<=0)gameOver();}return;}
+const dx = pointerX - player.x;const dy = pointerY - player.y;player.x += dx * Math.min(1, dt*6);player.y += dy * Math.min(1, dt*6);
+player.x = Math.max(player.r, Math.min(canvas.clientWidth-player.r, player.x));player.y = Math.max(player.r, Math.min(canvas.clientHeight-player.r, player.y));
+if(player.cooldown>0) player.cooldown = Math.max(0, player.cooldown - dt);
+if((isDown && !player.autoFire) || player.autoFire) {if(player.autoFire){fireLaser();}}
+for(let b of bullets){ b.y -= b.speed * dt; b.time += dt; }
+bullets = bullets.filter(b => b.y + b.h > -50 && b.time < 3);
+for(let e of enemies){e.x += e.vx * dt; e.y += e.vy * dt;if(e.x - e.r < 0){ e.x = e.r; e.vx *= -1; }if(e.x + e.r > canvas.clientWidth){ e.x = canvas.clientWidth-e.r; e.vx *= -1; }}
+for(let i = enemies.length-1; i>=0; i--){const e = enemies[i];for(let j = bullets.length-1; j>=0; j--){const b = bullets[j];if(b.x > e.x - e.r && b.x < e.x + e.r && b.y < e.y + e.r && b.y > e.y - e.r){bullets.splice(j,1);e.hp--;score+=10;if(e.hp<=0){enemies.splice(i,1);score+=20;}break;}}}
+for(let i = enemies.length-1; i>=0; i--){const e=enemies[i];const dist=Math.hypot(e.x-player.x,e.y-player.y);if(dist<e.r+player.r-4){enemies.splice(i,1);playerDeath();}else if(e.y-e.r>canvas.clientHeight+60){enemies.splice(i,1);lives-=1;if(lives<=0)gameOver();}}
+if(enemies.length===0){level+=1;spawnWave(level);}scoreEl.textContent=score;livesEl.textContent=lives;}
+function playerDeath(){if(player.dead)return;player.dead=true;player.color='red';lives-=1;if(lives<=0){setTimeout(gameOver,800);}}
+function gameOver(){running=false;player.dead=false;setTimeout(()=>{if(confirm('انتهت اللعبة. النتيجة: '+score+'\nإعادة اللعب؟')){resetGame();}},50);}
+function resetGame(){score=0;lives=3;level=1;spawnWave(level);bullets=[];running=true;player.dead=false;btnPause.textContent='إيقاف';}
+function draw(){const w=canvas.clientWidth;const h=canvas.clientHeight;ctx.clearRect(0,0,w,h);for(let i=0;i<70;i++){const sx=(i*1237)%w;const sy=((i*2719)%h);ctx.fillStyle='rgba(255,255,255,'+(0.02+(i%7)*0.01)+')';ctx.fillRect(sx,sy,1,1);}for(const e of enemies){const g=ctx.createRadialGradient(e.x,e.y,e.r*0.2,e.x,e.y,e.r);g.addColorStop(0,`hsla(${e.hue},90%,70%,0.95)`);g.addColorStop(1,`hsla(${e.hue},80%,35%,0.95)`);ctx.fillStyle=g;ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(255,255,255,0.06)';ctx.lineWidth=1;ctx.stroke();}
+if(!player.dead){ctx.beginPath();ctx.arc(player.x,player.y,player.r+10,0,Math.PI*2);ctx.fillStyle='rgba(0,240,255,0.06)';ctx.fill();ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fillStyle=player.color;ctx.fill();ctx.strokeStyle='rgba(255,255,255,0.12)';ctx.lineWidth=2;ctx.stroke();}else{ctx.beginPath();ctx.arc(player.x,player.y,player.r+Math.sin(Date.now()/100)*3,0,Math.PI*2);ctx.strokeStyle='rgba(255,60,60,0.8)';ctx.lineWidth=3;ctx.stroke();}
+for(const b of bullets){ctx.fillStyle='rgba(0,240,255,0.98)';ctx.fillRect(b.x - b.w/2, b.y - b.h, b.w, b.h);ctx.beginPath();ctx.moveTo(b.x, b.y - b.h);ctx.lineTo(b.x, b.y - b.h - 10);ctx.strokeStyle='rgba(0,240,255,0.5)';ctx.lineWidth=2;ctx.stroke();}
+ctx.font='14px sans-serif';ctx.fillStyle='rgba(255,255,255,0.06)';ctx.fillText('موجة: '+level,10,22);}
+function loop(now){const dt=Math.min(0.033,(now-lastTime)/1000);lastTime=now;if(running){if(player.autoFire){if(player.cooldown<=0)fireLaser();}update(dt);}draw();requestAnimationFrame(loop);}
+player.x=canvas.clientWidth/2;player.y=canvas.clientHeight-80;requestAnimationFrame(loop);setTimeout(resize,80);
+window.addEventListener('keydown',(e)=>{if(e.key==='ArrowLeft')player.x-=20;if(e.key==='ArrowRight')player.x+=20;if(e.key===' ')fireLaser();});['touchstart','touchmove','touchend'].forEach(n=>canvas.addEventListener(n,(e)=>e.preventDefault()));window.addEventListener('orientationchange',()=>setTimeout(resize,300));
+</script></body>
+</html>
